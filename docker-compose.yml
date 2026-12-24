@@ -1,0 +1,14 @@
+services:
+  iris:
+    image: ${IRIS_IMAGE:-containers.intersystems.com/intersystems/irishealth-community:2026.3}
+    container_name: fhir-replay-iris
+    hostname: fhir-replay-iris
+    ports:
+      - "52773:52773"
+      - "1972:1972"
+    environment:
+      - ISC_CPF_MERGE_FILE=/demo/merge.cpf
+    volumes:
+      - ./merge.cpf:/demo/merge.cpf:ro
+      - ./src:/demo/src
+      - ./inbound:/inbound

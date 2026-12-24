@@ -1,12 +1,18 @@
 # The FHIR Server Saved It. Your Interface Timed Out. Now What?
 
-*A hands-on HL7 v2 to FHIR R4 lab-result demo with InterSystems IRIS for Health Community Edition*
+*A hands-on HL7 v2 to FHIR R4 lab-result demo for InterSystems Health Connect, built on IRIS for Health Community Edition*
 
 The lab sends a final potassium result of **4.2 mmol/L**. IRIS for Health submits a FHIR transaction. The receiving server commits it, but the sending workflow loses the confirmation. The lab resends the original HL7 message. Later, it sends a correction with a value of **4.6 mmol/L**.
 
 Both messages take the same route through the interoperability production. They need different write behavior at the destination. The replay should find the existing report and observation. The correction should update those same resources together.
 
 In this demo, an interoperability production in InterSystems IRIS for Health Community Edition reads two synthetic HL7 v2 messages and sends them to a FHIR R4 repository. You can run both in one Community Edition instance and compare the resources after each submission. [Deploy and Explore Community Editions](https://docs.intersystems.com/irisforhealthlatest/csp/docbook/DocBook.UI.Page.cls?KEY=ACLOUD)
+
+## Health Connect, IRIS for Health and this demo
+
+The interoperability production in this article is the kind of integration engine that [InterSystems Health Connect](https://www.intersystems.com/products/health-connect/) provides: business services, operations, message queues, Visual Trace and an Event Log, with HL7 v2 and FHIR R4 support. The same production classes (`EnsLib.HL7.Service.FileService`, `Ens.BusinessOperation`) and FHIR server run on InterSystems IRIS for Health, which includes the Health Connect interoperability capabilities.
+
+The companion demo ([source on GitHub](https://github.com/SylvainGuilbaud/iris-hl7-fhir-replay-demo)) is built on **InterSystems IRIS for Health Community Edition**, for demonstration purposes only. Community Edition is free and runs in a single container, so you can reproduce everything here without a license. It is not a production deployment: the sample uses a synthetic patient, a local-only FHIR endpoint, a demo user with a published password and a developer-preview image. A real Health Connect deployment adds the controls the demo leaves out: proper authentication and TLS, mirroring or other high-availability options, and an agreed identifier policy with each sender.
 
 ## Start with one lab result
 
@@ -96,17 +102,19 @@ Send the transaction to the FHIR service base, for example `POST /fhir/r4`. Send
 
 ### 1. Prepare the receiving endpoint
 
+**Shortcut:** the [companion repository](https://github.com/SylvainGuilbaud/iris-hl7-fhir-replay-demo) contains a `docker-compose.yml`, a `merge.cpf` (keeps the `_SYSTEM` and `SuperUser` default passwords from expiring, so the Management Portal never forces a password change), the production setup, the fixtures and a `scripts/run_demo.sh` that plays the whole scenario. `docker compose up -d`, then `scripts/setup.sh`, then `scripts/run_demo.sh`. The rest of this article walks through the same steps by hand.
+
 Pull the IRIS for Health Community Edition developer preview from the InterSystems Developer Community repository on Docker Hub. [Image tags](https://hub.docker.com/r/intersystemsdc/irishealth-community/tags)
 
 ```bash
-docker pull intersystemsdc/irishealth-community:latest-preview
+docker pull containers.intersystems.com/intersystems/irishealth-community:latest-preview
 ```
 
 Use the same image reference in Docker Compose. The `latest-preview` tag tracks developer preview builds and can change between runs. Record the image digest alongside the demo results so readers can identify the build you tested.
 
 Start the container and open **Health → FHIR** in the Management Portal and use an existing sandbox R4 endpoint or install an R4 server with the Resource Repository. Note the endpoint path and the port used by the web server or Web Gateway. [Installing a FHIR server](https://docs.intersystems.com/irisforhealthlatest/csp/docbook/DocBook.UI.Page.cls?KEY=HXFHIRINS_server_install_new)
 
-For this demo, use a private, local-only endpoint that accepts requests from the demo without credentials. If the production and the receiving web listener run inside the same container, the operation can reach that listener at `127.0.0.1` and its container port. If you use a separate Web Gateway container, use its service name and internal port. For shell requests from your laptop, use the published host port. Create a synthetic patient and note its FHIR logical ID. Submit the following payload to `POST [base]/Patient` with `Content-Type: application/fhir+json` and use the ID from the `Location` response header.
+For this demo, use a private, local-only endpoint with password authentication and a dedicated least-privilege user (`fhirdemo`, read/write on the demo namespace and FHIR repository databases only). Do not open the endpoint to unauthenticated users. If the production and the receiving web listener run inside the same container, the operation can reach that listener at `127.0.0.1` and its container port. If you use a separate Web Gateway container, use its service name and internal port. For shell requests from your laptop, use the published host port. Create a synthetic patient and note its FHIR logical ID. Submit the following payload to `POST [base]/Patient` with `Content-Type: application/fhir+json` and use the ID from the `Location` response header.
 
 ```json
 {
@@ -125,7 +133,7 @@ Save the operation in the appendix as `Demo.FHIR.LabPublisher.cls` and compile i
 | Host | Class | Settings |
 | --- | --- | --- |
 | `LabFileIn` | `EnsLib.HL7.Service.FileService` | **File Path** = a writable inbound directory inside the IRIS for Health container. **File Spec** = `*.hl7`. **Target Config Names** = `LabFHIR`. **Ack Mode** = **Never**. These fixtures use the file service’s default CRLF segment terminator. |
-| `LabFHIR` | `Demo.FHIR.LabPublisher` | **FHIRHost** = the receiving web listener’s hostname from inside the IRIS container. **FHIRPort** = its internal HTTP port. **FHIRPath** = the FHIR base path, starting with `/` and without a trailing slash. **PatientId** = the synthetic patient’s FHIR ID. **SimulateLostReply** = true for the first run. |
+| `LabFHIR` | `Demo.FHIR.LabPublisher` | **FHIRHost** = the receiving web listener’s hostname from inside the IRIS container. **FHIRPort** = its internal HTTP port. **FHIRPath** = the FHIR base path, starting with `/` and without a trailing slash. **PatientId** = the synthetic patient’s FHIR ID. **FHIRUser** and **FHIRPassword** = the dedicated demo user’s credentials (sent as HTTP Basic). **SimulateLostReply** = true for the first run. |
 
 Enable both hosts and start the production. The operation reads the HL7 message, builds the transaction and posts it directly so the FHIR request and response handling stay visible in one class. [IRIS for Health HL7 FileService class](https://docs.intersystems.com/irisforhealthlatest/csp/documatic/%25CSP.Documatic.cls?CLASSNAME=EnsLib.HL7.Service.FileService&LIBRARY=ENSLIB) · [IRIS for Health business operations](https://docs.intersystems.com/irisforhealthlatest/csp/docbook/DocBook.UI.Page.cls?KEY=EGDV_busop)
 
@@ -156,7 +164,7 @@ OBS_TOKEN='urn:example:lis:lab-a:observation|F0001-2823-3-1'
 REPORT_TOKEN='urn:example:lis:lab-a:report|F0001'
 
 show_result() {
-  curl -fsSG -H 'Accept: application/fhir+json' "$FHIR_BASE/$1" \
+  curl -fsSG -u 'fhirdemo:fhirdemo-pw' -H 'Accept: application/fhir+json' "$FHIR_BASE/$1" \
     --data-urlencode "identifier=$2" --data-urlencode '_count=2' |
     jq -e '
       if ((.entry // []) | length) != 1
@@ -224,12 +232,14 @@ The class handles the two fixtures and one correction. It uses positional HL7 pa
 Class Demo.FHIR.LabPublisher Extends Ens.BusinessOperation
 {
 Parameter INVOCATION = "Queue";
-Parameter SETTINGS = "FHIRHost:Basic,FHIRPort:Basic,FHIRPath:Basic,PatientId:Basic,SimulateLostReply:Basic";
+Parameter SETTINGS = "FHIRHost:Basic,FHIRPort:Basic,FHIRPath:Basic,PatientId:Basic,FHIRUser:Basic,FHIRPassword:Basic,SimulateLostReply:Basic";
 
 Property FHIRHost As %String;
 Property FHIRPort As %Integer [ InitialExpression = 8080 ];
 Property FHIRPath As %String [ InitialExpression = "/fhir/r4" ];
 Property PatientId As %String;
+Property FHIRUser As %String;
+Property FHIRPassword As %String;
 Property SimulateLostReply As %Boolean [ InitialExpression = 0 ];
 
 XData MessageMap
@@ -349,47 +359,46 @@ Method Publish(pHL7 As EnsLib.HL7.Message, Output pResponse As Ens.StringRespons
 
 Method IdentifierQuery(pSystem As %String, pValue As %String) As %String
 {
-    Quit "identifier="_$ZConvert(pSystem_"|"_pValue,"O","URL")
+    Return "identifier="_$ZConvert(pSystem_"|"_pValue,"O","URL")
 }
 
 Method FindOne(pType As %String, pQuery As %String, Output pResource As %DynamicObject) As %Status
 {
     Set path = ..FHIRPath_"/"_pType_"?"_pQuery_"&_count=2"
     Set sc = ..Exchange(path,"",.result)
-    If $$$ISERR(sc) { Quit sc }
+    If $$$ISERR(sc) { Return sc }
     If (result.resourceType'="Bundle") || (result.type'="searchset") || ('$IsObject(result.entry)) {
-        Quit $$$ERROR($$$GeneralError,"Expected one match for "_pType)
+        Return $$$ERROR($$$GeneralError,"Expected one match for "_pType)
     }
     If result.entry.%Size()'=1 {
-        Quit $$$ERROR($$$GeneralError,"Expected exactly one match for "_pType)
+        Return $$$ERROR($$$GeneralError,"Expected exactly one match for "_pType)
     }
     Set hasNext = 0
     If $IsObject(result.link) {
         For index=0:1:(result.link.%Size()-1) {
             If result.link.%Get(index).relation="next" {
                 Set hasNext = 1
-                Quit
             }
         }
     }
     If hasNext {
-        Quit $$$ERROR($$$GeneralError,"Additional matches possible for "_pType)
+        Return $$$ERROR($$$GeneralError,"Additional matches possible for "_pType)
     }
     Set pResource = result.entry.%Get(0).resource
     If (pResource.resourceType'=pType) || (pResource.id="") || ('$IsObject(pResource.meta)) {
-        Quit $$$ERROR($$$GeneralError,"Missing identity or metadata for "_pType)
+        Return $$$ERROR($$$GeneralError,"Missing identity or metadata for "_pType)
     }
     If pResource.meta.versionId="" {
-        Quit $$$ERROR($$$GeneralError,"Missing resource version for "_pType)
+        Return $$$ERROR($$$GeneralError,"Missing resource version for "_pType)
     }
-    Quit $$$OK
+    Return $$$OK
 }
 
 Method UpdateEntry(pResource As %DynamicObject) As %DynamicObject
 {
     Set path = pResource.resourceType_"/"_pResource.id
     Set etag = "W/"_$Char(34)_pResource.meta.versionId_$Char(34)
-    Quit {"resource":(pResource),"request":{"method":"PUT","url":(path),"ifMatch":(etag)}}
+    Return {"resource":(pResource),"request":{"method":"PUT","url":(path),"ifMatch":(etag)}}
 }
 
 Method Exchange(pPath As %String, pBody As %DynamicObject, Output pResult As %DynamicObject) As %Status
@@ -398,6 +407,10 @@ Method Exchange(pPath As %String, pBody As %DynamicObject, Output pResult As %Dy
     Set http.Server = ..FHIRHost
     Set http.Port = ..FHIRPort
     Set http.Timeout = 10
+    If ..FHIRUser'="" {
+        Set http.Username = ..FHIRUser
+        Set http.Password = ..FHIRPassword
+    }
     Do http.SetHeader("Accept","application/fhir+json")
     If $IsObject(pBody) {
         Set http.ContentType = "application/fhir+json"
@@ -406,12 +419,12 @@ Method Exchange(pPath As %String, pBody As %DynamicObject, Output pResult As %Dy
     } Else {
         Set sc = http.Get(pPath)
     }
-    If $$$ISERR(sc) { Quit sc }
+    If $$$ISERR(sc) { Return sc }
     If http.HttpResponse.StatusCode'=200 {
-        Quit $$$ERROR($$$GeneralError,"FHIR HTTP "_http.HttpResponse.StatusCode)
+        Return $$$ERROR($$$GeneralError,"FHIR HTTP "_http.HttpResponse.StatusCode)
     }
     Set pResult = {}.%FromJSON(http.HttpResponse.Data)
-    Quit $$$OK
+    Return $$$OK
 }
 }
 
