@@ -253,7 +253,7 @@ print(send("original.hl7"))
 
 ### 3. Submit the first message and simulate a lost confirmation
 
-Send the original message with a marker segment, `NTE|1||SIMULATE-LOST-REPLY`, appended after the OBX (`(cat original.hl7; echo 'NTE|1||SIMULATE-LOST-REPLY') > original-lost.hl7`). The demo UI has a checkbox for it, and `scripts/run_demo.sh` sets the **SimulateLostReply** operation setting instead. Open **Interoperability → View → Messages**, locate the `LabTcpIn` session, and open **Visual Trace**. You see the HL7 message, the FHIR search and the transaction Bundle sent to `LabFHIR`, and the `transaction-response`. In the production Event Log, look for the transaction summary showing HTTP `200` with `201` for each entry, followed by the simulated error, and the sender receives an `AE` ACK. The operation injects that error after reading the successful transaction response. This gives you a repeatable committed-but-unconfirmed outcome without arranging a network timeout. [IRIS for Health Visual Trace](https://docs.intersystems.com/irisforhealthlatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message_trace)
+Send the original message with a marker segment, `NTE|1||SIMULATE-LOST-REPLY`, appended after the OBX (`(cat original.hl7; echo 'NTE|1||SIMULATE-LOST-REPLY') > original-lost.hl7`). The demo UI has a checkbox for it, and `scripts/run_demo.sh` sets the **SimulateLostReply** operation setting instead. Open **Interoperability → View → Messages**, locate the `LabTcpIn` session, and open **Visual Trace**. You see the HL7 message, the FHIR search and the transaction Bundle sent to `LabFHIR`, and the `transaction-response`. When the transaction succeeds, `LabTransform` returns an HL7 application ACK (`MSA|AA`) to `LabTcpIn`, which sends it to the lab as the final ACK. In the production Event Log, look for the transaction summary showing HTTP `200` with `201` for each entry, followed by the simulated error, and the sender receives an `AE` ACK. The operation injects that error after reading the successful transaction response. This gives you a repeatable committed-but-unconfirmed outcome without arranging a network timeout. [IRIS for Health Visual Trace](https://docs.intersystems.com/irisforhealthlatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message_trace)
 
 Search the destination for both business identifiers. Record each resource’s `id`, `meta.versionId` and status, along with the observation value and the report’s result reference. This shell example uses `curl` and `jq`.
 
@@ -487,7 +487,7 @@ Parameter SETTINGS = "TargetConfigName:Basic";
 /// The FHIR operation that talks to the server
 Property TargetConfigName As Ens.DataType.ConfigName [ InitialExpression = "LabFHIR" ];
 
-Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As Ens.StringResponse) As %Status
+Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As EnsLib.HL7.Message) As %Status
 {
     Try {
         Set mrn = pRequest.GetValueAt("2:3.1")
@@ -562,7 +562,7 @@ Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As Ens.StringR
                 Return $$$ERROR($$$GeneralError,"Patient or result reference does not match the demo")
             }
             If (observation.status="corrected") && (report.status="corrected") && (observation.valueQuantity.value=+reading) {
-                Set pResponse = ##class(Ens.StringResponse).%New("Correction already applied")
+                Set pResponse = ..AppAck(pRequest)
                 $$$LOGINFO("Correction already applied")
                 Return $$$OK
             }
@@ -599,7 +599,8 @@ Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As Ens.StringR
 
         Set summary = "FHIR transaction HTTP 200 | Observation "_obsStatus_" | DiagnosticReport "_reportStatus
         $$$LOGINFO(summary)
-        Set pResponse = ##class(Ens.StringResponse).%New(summary)
+        // The HL7 service needs an HL7 reply (an application ACK) from the process
+        Set pResponse = ..AppAck(pRequest)
         Return $$$OK
     } Catch ex {
         Return ex.AsStatus()
@@ -701,6 +702,15 @@ Method UpdateEntry(pResource As %DynamicObject) As %DynamicObject
     Set path = pResource.resourceType_"/"_pResource.id
     Set etag = "W/"_$Char(34)_pResource.meta.versionId_$Char(34)
     Return {"resource":(pResource),"request":{"method":"PUT","url":(path),"ifMatch":(etag)}}
+}
+
+/// Application acknowledgment (ACK with MSA|AA|<control id>) returned to LabTcpIn once the FHIR transaction is done
+ClassMethod AppAck(pRequest As EnsLib.HL7.Message) As EnsLib.HL7.Message
+{
+    Set ack = pRequest.NewReplyDocument()
+    Do ack.SetValueAt("AA","MSA:1")
+    Do ack.SetValueAt(pRequest.GetValueAt("MSH:10"),"MSA:2")
+    Return ack
 }
 
 }
