@@ -84,8 +84,7 @@ Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As EnsLib.HL7.
                 Return $$$ERROR($$$GeneralError,"Patient or result reference does not match the demo")
             }
             If (observation.status="corrected") && (report.status="corrected") && (observation.valueQuantity.value=+reading) {
-                Set pResponse = pRequest.NewReplyDocument(,,.sc)
-                If $$$ISERR(sc) Return sc
+                Set pResponse = ..AppAck(pRequest)
                 $$$LOGINFO("Correction already applied")
                 Return $$$OK
             }
@@ -123,8 +122,7 @@ Method OnRequest(pRequest As EnsLib.HL7.Message, Output pResponse As EnsLib.HL7.
         Set summary = "FHIR transaction HTTP 200 | Observation "_obsStatus_" | DiagnosticReport "_reportStatus
         $$$LOGINFO(summary)
         // The HL7 service needs an HL7 reply (an application ACK) from the process
-        Set pResponse = pRequest.NewReplyDocument(,,.sc)
-        If $$$ISERR(sc) Return sc
+        Set pResponse = ..AppAck(pRequest)
         Return $$$OK
     } Catch ex {
         Return ex.AsStatus()
@@ -226,6 +224,15 @@ Method UpdateEntry(pResource As %DynamicObject) As %DynamicObject
     Set path = pResource.resourceType_"/"_pResource.id
     Set etag = "W/"_$Char(34)_pResource.meta.versionId_$Char(34)
     Return {"resource":(pResource),"request":{"method":"PUT","url":(path),"ifMatch":(etag)}}
+}
+
+/// Application acknowledgment (ACK with MSA|AA|<control id>) returned to LabTcpIn once the FHIR transaction is done
+ClassMethod AppAck(pRequest As EnsLib.HL7.Message) As EnsLib.HL7.Message
+{
+    Set ack = pRequest.NewReplyDocument()
+    Do ack.SetValueAt("AA","MSA:1")
+    Do ack.SetValueAt(pRequest.GetValueAt("MSH:10"),"MSA:2")
+    Return ack
 }
 
 }
