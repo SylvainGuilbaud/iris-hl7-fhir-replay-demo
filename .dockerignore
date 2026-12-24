@@ -1,0 +1,6 @@
+.git
+tests/
+fixtures/
+__pycache__/
+README.md
+LICENSE
