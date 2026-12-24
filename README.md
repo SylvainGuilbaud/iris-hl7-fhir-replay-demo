@@ -104,3 +104,7 @@ browser ──► fhir-proxy (nginx :8081) ──► webgateway (InterSystems We
              /       portal and everything else, unchanged
 swagger-ui (:8080) ──► fhir-proxy
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The demo is for learning only: it uses IRIS for Health Community Edition and published demo credentials.

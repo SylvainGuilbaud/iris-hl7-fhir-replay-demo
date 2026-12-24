@@ -8,6 +8,7 @@ usage: send_hl7.py FILE [HOST] [PORT]      (default localhost 2575)
 """
 import socket
 import sys
+import time
 from pathlib import Path
 
 SB, EB, CR = b"\x0b", b"\x1c", b"\r"
@@ -37,5 +38,15 @@ def send(text: bytes, host="localhost", port=2575, idle=2.0):
 if __name__ == "__main__":
     host = sys.argv[2] if len(sys.argv) > 2 else "localhost"
     port = int(sys.argv[3]) if len(sys.argv) > 3 else 2575
-    for ack in send(Path(sys.argv[1]).read_bytes(), host, port):
+    text = Path(sys.argv[1]).read_bytes()
+    for attempt in range(4):
+        try:
+            acks = send(text, host, port)
+            break
+        except (ConnectionResetError, ConnectionRefusedError):
+            # the listener may be busy with a closing connection; resending is safe, the demo is idempotent
+            time.sleep(2)
+    else:
+        sys.exit("no ACK received")
+    for ack in acks:
         print(ack)
