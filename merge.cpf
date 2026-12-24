@@ -1,3 +1,28 @@
+# CPF merge file, applied by IRIS at every start (ISC_CPF_MERGE_FILE in docker-compose.yml).
+
 [Actions]
+# Keep the default passwords from expiring, so the Management Portal never forces a password change
 ModifyUser:Name=_SYSTEM,ChangePassword=0,PasswordNeverExpires=1
 ModifyUser:Name=SuperUser,ChangePassword=0,PasswordNeverExpires=1
+# User the Web Gateway container signs in with (password in webgateway/CSP.ini)
+ModifyUser:Name=CSPSystem,ChangePassword=0,PasswordNeverExpires=1
+# Two demo users:
+#  - fhirwriter (role DemoFHIR) is used by the production to write FHIR resources.
+#    Demo.FHIR.Setup adds the DEMO / FHIR repository database resources once those databases exist.
+CreateRole:Name=DemoFHIR,Description="Demo FHIR writer",Resources="%DB_HSCUSTOM:R,%DB_HSLIB:R"
+# password fhirwriter-pw (PBKDF2-SHA1 hash, 8-character salt "fhirwrit", 1024 iterations)
+CreateUser:Name=fhirwriter,PasswordHash=5E2EFC8B9079D9C54E1E44FE0CF2B3F6E50B23A7,fhirwrit,ChangePassword=0,PasswordNeverExpires=1,Roles=DemoFHIR
+#  - fhirdemo (role DemoReader) is the read-only interoperability user: it can read FHIR resources and browse
+#    the production, messages, message contents and Visual Trace, but cannot start/stop, resend or edit anything.
+CreateRole:Name=DemoReader,Description="Demo read-only interoperability user",Resources="%Ens_Portal:U,%Ens_Dashboard:U,%Ens_MessageHeader:U,%Ens_MessageTrace:U,%Ens_MessageContent:U,%Ens_EventLog:U,%Ens_ProductionConfig:R,%Ens_Queues:R,%Ens_Jobs:R,%DB_HSCUSTOM:R,%DB_HSLIB:R"
+# password fhirdemo-pw (PBKDF2-SHA1 hash, 8-character salt "fhirdemo", 1024 iterations)
+CreateUser:Name=fhirdemo,PasswordHash=9297F3F5695A303E753FA7375B9E52693A5003E0,fhirdemo,ChangePassword=0,PasswordNeverExpires=1,Roles=DemoReader
+
+[config]
+# Write image journal on its own volume
+wijdir=/WIJ/
+
+[Journal]
+# Current and alternate journal directories on their own volumes
+CurrentDirectory=/journal/
+AlternateDirectory=/journal2/

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Print the current Observation and DiagnosticReport for the demo identifiers.
-FHIR_BASE="${FHIR_BASE:-http://localhost:52773/fhir/r4}"
-AUTH="${FHIR_AUTH:-fhirdemo:fhirdemo-pw}"
+FHIR_BASE="${FHIR_BASE:-http://localhost:8081/fhir/r4}"   # read-only nginx proxy, adds credentials
 show() {
-  curl -fsSG -u "$AUTH" -H 'Accept: application/fhir+json' "$FHIR_BASE/$1" \
+  curl -fsSG -H 'Accept: application/fhir+json' "$FHIR_BASE/$1" \
     --data-urlencode "identifier=$2" --data-urlencode '_count=2' |
     jq -c 'if ((.entry // []) | length) != 1 or any(.link[]?; .relation == "next")
            then {error:"expected exactly one resource", found:((.entry // [])|length)}

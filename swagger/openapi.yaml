@@ -1,0 +1,59 @@
+openapi: 3.0.3
+info:
+  title: FHIR R4 lab-result replay demo
+  description: |
+    Read-only view of the FHIR R4 repository used by the HL7 v2 replay & correction demo.
+    The proxy on port 8081 is read-only and adds the demo user's credentials, so no sign-in is needed.
+    Search by business identifier to see that a replay creates nothing new and a correction bumps `meta.versionId`.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8081/fhir/r4
+paths:
+  /metadata:
+    get:
+      summary: CapabilityStatement
+      responses: {"200": {description: CapabilityStatement}}
+  /Observation:
+    get:
+      summary: Search Observations by business identifier
+      parameters:
+        - name: identifier
+          in: query
+          schema: {type: string, default: "urn:example:lis:lab-a:observation|F0001-2823-3-1"}
+        - {name: _count, in: query, schema: {type: integer, default: 2}}
+      responses: {"200": {description: Bundle (searchset)}}
+  /Observation/{id}:
+    get:
+      summary: Read an Observation
+      parameters: [{name: id, in: path, required: true, schema: {type: string, default: "2"}}]
+      responses: {"200": {description: Observation}}
+  /Observation/{id}/_history:
+    get:
+      summary: Version history (shows the original 4.2 and the corrected 4.6)
+      parameters: [{name: id, in: path, required: true, schema: {type: string, default: "2"}}]
+      responses: {"200": {description: Bundle (history)}}
+  /DiagnosticReport:
+    get:
+      summary: Search DiagnosticReports by business identifier
+      parameters:
+        - name: identifier
+          in: query
+          schema: {type: string, default: "urn:example:lis:lab-a:report|F0001"}
+        - {name: _count, in: query, schema: {type: integer, default: 2}}
+      responses: {"200": {description: Bundle (searchset)}}
+  /DiagnosticReport/{id}:
+    get:
+      summary: Read a DiagnosticReport
+      parameters: [{name: id, in: path, required: true, schema: {type: string, default: "3"}}]
+      responses: {"200": {description: DiagnosticReport}}
+  /DiagnosticReport/{id}/_history:
+    get:
+      summary: Version history
+      parameters: [{name: id, in: path, required: true, schema: {type: string, default: "3"}}]
+      responses: {"200": {description: Bundle (history)}}
+  /Patient:
+    get:
+      summary: Search Patients
+      parameters:
+        - {name: identifier, in: query, schema: {type: string, default: "urn:example:demo:mrn|P1001"}}
+      responses: {"200": {description: Bundle (searchset)}}

@@ -1,14 +1,83 @@
 services:
+  # Named volumes are created root-owned; IRIS runs as irisowner (uid 51773).
+  init-volumes:
+    image: ${IRIS_IMAGE:-containers.intersystems.com/intersystems/irishealth-community:latest-preview}
+    user: root
+    entrypoint: ["chown", "-R", "51773:51773", "/databases", "/journal", "/journal2", "/WIJ"]
+    volumes:
+      - iris-databases:/databases
+      - iris-journal:/journal
+      - iris-journal2:/journal2
+      - iris-wij:/WIJ
   iris:
-    image: ${IRIS_IMAGE:-containers.intersystems.com/intersystems/irishealth-community:2026.3}
+    image: ${IRIS_IMAGE:-containers.intersystems.com/intersystems/irishealth-community:latest-preview}
     container_name: fhir-replay-iris
     hostname: fhir-replay-iris
     ports:
-      - "52773:52773"
       - "1972:1972"
+      - "2575:2575"   # HL7 v2 over MLLP (LabTcpIn)
+    # iris-main --after: runs once IRIS is up; loads the code, builds the FHIR server, patient and production (idempotent)
+    command: --after /demo/scripts/container-setup.sh
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
     environment:
       - ISC_CPF_MERGE_FILE=/demo/merge.cpf
+      # Instance data (mgr/, all databases incl. DEMO and the FHIR repository) lives on a volume
+      - ISC_DATA_DIRECTORY=/databases/iris
     volumes:
+      - iris-databases:/databases
+      - iris-journal:/journal
+      - iris-journal2:/journal2
+      - iris-wij:/WIJ
       - ./merge.cpf:/demo/merge.cpf:ro
       - ./src:/demo/src
-      - ./inbound:/inbound
+      - ./scripts:/demo/scripts:ro
+  webgateway:
+    image: ${WEBGATEWAY_IMAGE:-containers.intersystems.com/intersystems/webgateway-nginx:latest-preview}
+    container_name: fhir-replay-webgateway
+    hostname: webgateway
+    environment:
+      - ISC_CSP_CONF_FILE=/webgateway-shared/CSP.conf
+      - ISC_CSP_INI_FILE=/webgateway-shared/CSP.ini
+    volumes:
+      - ./webgateway:/webgateway-shared
+    depends_on:
+      - iris
+  fhir-proxy:
+    image: nginx:alpine
+    container_name: fhir-replay-proxy
+    ports:
+      - "8081:80"
+    volumes:
+      - ./swagger/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - webgateway
+  swagger-ui:
+    image: swaggerapi/swagger-ui
+    container_name: fhir-replay-swagger
+    ports:
+      - "8080:8080"
+    environment:
+      - SWAGGER_JSON=/spec/openapi.yaml
+      - PERSIST_AUTHORIZATION=true
+    volumes:
+      - ./swagger/openapi.yaml:/spec/openapi.yaml:ro
+
+  demo-ui:
+    build: ./demo-ui
+    container_name: fhir-replay-ui
+    environment:
+      - IRIS_HOST=iris
+      - IRIS_MLLP_PORT=2575
+      - IRIS_WEB=http://webgateway
+      - FHIR_USER=fhirdemo
+      - FHIR_PASSWORD=fhirdemo-pw
+    depends_on:
+      - iris
+
+volumes:
+  iris-databases:
+  iris-journal:
+  iris-journal2:
+  iris-wij:
